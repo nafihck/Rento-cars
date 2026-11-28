@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Rento Cars</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#0B1220;--card:#131C2E;--line:#2A3A57;--tx:#E8EEF9;--mu:#9FB0CC;--am:#F5B84B;--te:#5EEAD4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:400 15px Inter,Arial,sans-serif}
+#app{max-width:480px;margin:0 auto;min-height:100vh;padding:20px 18px 96px}
+h1{font-size:24px;font-weight:800;margin:6px 0 14px}h2{font-size:17px;font-weight:800;margin:20px 0 10px}
+.c{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}.m{color:var(--mu);font-size:12px}
+.r{display:flex;justify-content:space-between;align-items:center;gap:10px}.col{display:flex;flex-direction:column;gap:10px}
+input,select{width:100%;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:600 15px Inter,Arial;padding:0 14px}
+label{font-size:12px;color:var(--mu);display:block;margin:0 0 4px}input[type=file]{height:auto;padding:10px;font-size:12px}
+button{border:0;border-radius:16px;height:50px;padding:0 18px;background:var(--am);color:#0B1220;font:800 15px Inter,Arial;cursor:pointer}
+button.g{background:transparent;border:1px solid var(--line);color:var(--tx);font-weight:600}button.s{height:38px;font-size:13px;border-radius:12px}
+button:disabled{opacity:.5}button:focus-visible,input:focus-visible{outline:2px solid var(--te);outline-offset:2px}
+.b{border-radius:8px;padding:3px 8px;font-size:11px;font-weight:600;background:#4A3A12;color:var(--am)}.ok{background:#0F3D3A;color:var(--te)}.no{background:#4A1D22;color:#FCA5A5}
+nav{position:fixed;left:0;right:0;bottom:0;background:#0E1626;border-top:1px solid #1E2B44;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav div{display:flex;max-width:480px;width:100%}nav button{flex:1;background:none;color:var(--mu);height:60px;border-radius:0;font-size:12px;font-weight:600}nav button.on{color:var(--am)}
+#t{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);padding:12px 18px;border-radius:14px;display:none;z-index:9;max-width:90%}
+.hero{background:linear-gradient(160deg,#1D4E89,#0F766E 70%,#0B1220);border-radius:24px;padding:28px 20px;margin-bottom:18px}
+a{color:var(--te)}.nost div:has(>input[type=file]){display:none}
+</style></head><body><div id="app"></div><div id="t" role="status"></div><div id="rc"></div>
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import{getAuth,RecaptchaVerifier,signInWithPhoneNumber,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import{getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,collection,query,where,getDocs,serverTimestamp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import{getStorage,ref,uploadBytes,getDownloadURL}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+// Firebase web app config
+const cfg={apiKey:"AIzaSyB4j6wxgYems51dFm45JJkHSFNqJe02cls",authDomain:"rento-car-58d98.firebaseapp.com",projectId:"rento-car-58d98",storageBucket:"rento-car-58d98.firebasestorage.app",messagingSenderId:"106894291786",appId:"1:106894291786:web:adcbe9b44dc8709323c7b3"};
+const FEE=0.08, CITY="Kannur";
+const USE_STORAGE=false; // set to true after upgrading to Blaze and enabling Storage
+document.body.classList.toggle("nost",!USE_STORAGE);
+const app=initializeApp(cfg),auth=getAuth(app),db=getFirestore(app),st=getStorage(app);
+const $=s=>document.querySelector(s),A=$("#app");
+const h=s=>String(s??"").replace(/[&<>"']/g,c=({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
+let U=null,P=null,adm=false,tab="explore",cars=[],car=null,conf=null;
+const toast=m=>{const t=$("#t");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3500)};
+const up=async(f,p)=>{if(!USE_STORAGE||!f)return"";const r=ref(st,p);await uploadBytes(r,f);return getDownloadURL(r)};
+const files=id=>$("#"+id)?.files[0];
+const badge=s=>`<span class="b ${s==="approved"||s==="confirmed"?"ok":s==="rejected"||s==="declined"?"no":""}">${h(s)}</span>`;
+const busy=async(b,fn)=>{b.disabled=true;try{await fn()}catch(e){console.error(e);toast(e.message||"Something went wrong")}b.disabled=false};
+
+onAuthStateChanged(auth,async u=>{U=u;if(!u){P=null;adm=false;return login()}
+ const pr=doc(db,"users",u.uid);let s=await getDoc(pr);
+ if(!s.exists()){await setDoc(pr,{phone:u.phoneNumber,licenseStatus:"none",createdAt:serverTimestamp()});s=await getDoc(pr)}
+ P=s.data();adm=(await getDoc(doc(db,"admins",u.uid))).exists();go("explore")});
+
+function login(step="phone",cr){
+ A.innerHTML=`<div class="hero"><h1>Rento Cars</h1><div>Rent a car and drive it yourself, anywhere in Kerala.</div></div>
+ <div class="col">${step==="phone"?`<div><label for="ph">Mobile number</label><input id="ph" type="tel" inputmode="numeric" placeholder="10-digit number"></div><button id="go">Send code</button>`
+ :`<div><label for="otp">6-digit code</label><input id="otp" inputmode="numeric" maxlength="6"></div><button id="go">Verify and continue</button>`}</div>`;
+ if(step==="phone"){window.rv=window.rv||new RecaptchaVerifier(auth,"go",{size:"invisible"});
+  $("#go").onclick=e=>busy(e.target,async()=>{const n=$("#ph").value.replace(/\D/g,"").slice(-10);if(n.length!==10)return toast("Enter a valid 10-digit number");
+   const c=await signInWithPhoneNumber(auth,"+91"+n,window.rv);login("otp",c)})}
+ else $("#go").onclick=e=>busy(e.target,async()=>{await cr.confirm($("#otp").value.trim())})}
+
+function shell(body){A.innerHTML=body+`<nav><div>${[["explore","Explore"],["trips","Trips"],["owner","My cars"],["account","Account"],...(adm?[["admin","Admin"]]:[])].map(([k,l])=>`<button data-t="${k}" class="${tab===k?"on":""}">${l}</button>`).join("")}</div></nav>`;
+ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.t))}
+
+async function go(t){tab=t;car=null;({explore,trips,owner,account,admin})[t]()}
+
+async function explore(){shell(`<h1>Cars in ${CITY}</h1><div id="l" class="m">Loading cars…</div>`);
+ const s=await getDocs(query(collection(db,"cars"),where("status","==","approved"),where("city","==",CITY)));cars=s.docs.map(d=>({id:d.id,...d.data()}));
+ $("#l").outerHTML=cars.length?cars.map(c=>`<div class="c"><div class="r"><b>${h(c.name)}</b><span class="b ok">Verified listing</span></div><div class="m">${h(c.year)} · ${h(c.city)}</div><div class="r" style="margin-top:10px"><b style="color:var(--am)">${money(c.pricePerHour)}/hr · ${money(c.pricePerDay)}/day</b><button class="s" data-car="${c.id}">View</button></div></div>`).join(""):`<div class="c m">No cars listed in ${CITY} yet. Owners can add cars from My cars.</div>`;
+ document.querySelectorAll("[data-car]").forEach(b=>b.onclick=()=>detail(cars.find(c=>c.id===b.dataset.car)))}
+
+function detail(c){car=c;const n=new Date(),p=x=>String(x).padStart(2,"0"),dt=d=>`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:00`;
+ shell(`<button class="g s" id="bk">Back</button><h1>${h(c.name)}</h1><div class="m">${h(c.year)} · ${h(c.city)}</div>
+ <div class="c col"><div><label for="f">Pickup</label><input id="f" type="datetime-local" value="${dt(new Date(n.getTime()+36e5))}"></div><div><label for="o">Return</label><input id="o" type="datetime-local" value="${dt(new Date(n.getTime()+25*36e5))}"></div></div>
+ <div class="c col" id="q"></div><button id="rq">Request booking</button><p class="m">GPS-tracked trip. License must be approved before booking.</p>`);
+ $("#bk").onclick=()=>go("explore");
+ const calc=()=>{const f=new Date($("#f").value),o=new Date($("#o").value),hr=Math.ceil((o-f)/36e5);if(!(hr>0))return conf=null,$("#q").innerHTML='<span class="m">Return must be after pickup.</span>';
+  const d=Math.ceil(hr/24),rent=Math.min(hr*c.pricePerHour,d*c.pricePerDay),fee=Math.round(rent*FEE),dep=+c.deposit||0;conf={f,o,rent,fee,dep,total:rent+fee+dep};
+  $("#q").innerHTML=[["Rent ("+hr+" hr)",rent],["Platform fee",fee],["Refundable deposit",dep]].map(([a,b])=>`<div class="r"><span class="m">${a}</span><b>${money(b)}</b></div>`).join("")+`<div class="r"><b>Total</b><b style="color:var(--am)">${money(conf.total)}</b></div>`};
+ $("#f").oninput=$("#o").oninput=calc;calc();
+ $("#rq").onclick=e=>busy(e.target,async()=>{if(P.licenseStatus!=="approved")return toast("Verify your license in Account first.");if(!conf)return toast("Check the dates.");
+  await addDoc(collection(db,"bookings"),{carId:c.id,carName:c.name,ownerId:c.ownerId,renterId:U.uid,from:conf.f,to:conf.o,rent:conf.rent,fee:conf.fee,deposit:conf.dep,total:conf.total,status:"requested",createdAt:serverTimestamp()});
+  toast("Booking requested. The owner will confirm.");go("trips")})}
+
+async function trips(){shell(`<h1>My trips</h1><div id="l" class="m">Loading…</div>`);
+ const s=await getDocs(query(collection(db,"bookings"),where("renterId","==",U.uid)));
+ $("#l").outerHTML=s.empty?`<div class="c m">No trips yet. Find a car in Explore.</div>`:s.docs.map(d=>{const b=d.data();return`<div class="c"><div class="r"><b>${h(b.carName)}</b>${badge(b.status)}</div><div class="m">${b.from.toDate().toLocaleString()} to ${b.to.toDate().toLocaleString()}</div><b>${money(b.total)}</b></div>`}).join("")}
+
+async function owner(){shell(`<h1>My cars</h1><div id="l" class="m">Loading…</div>`);
+ const[cs,bs]=await Promise.all([getDocs(query(collection(db,"cars"),where("ownerId","==",U.uid))),getDocs(query(collection(db,"bookings"),where("ownerId","==",U.uid)))]);
+ const rq=bs.docs.filter(d=>d.data().status==="requested");
+ $("#l").outerHTML=(rq.length?`<h2>Booking requests</h2>`+rq.map(d=>{const b=d.data();return`<div class="c"><b>${h(b.carName)}</b><div class="m">${b.from.toDate().toLocaleString()} to ${b.to.toDate().toLocaleString()}</div><div class="r" style="margin-top:8px"><button class="g s" data-bk="declined" data-id="${d.id}">Decline</button><button class="s" data-bk="confirmed" data-id="${d.id}">Accept</button></div></div>`}).join(""):"")
+ +`<h2>Your listings</h2>`+(cs.empty?`<div class="c m">No cars yet.</div>`:cs.docs.map(d=>{const c=d.data();return`<div class="c r"><div><b>${h(c.name)}</b><div class="m">${h(c.regNo)}</div></div>${badge(c.status)}</div>`}).join(""))
+ +`<h2>Add a car</h2><div class="c col">${[["n","Car make and model"],["y","Year"],["rg","Registration number"],["ph","Price per hour (₹)"],["pd","Price per day (₹)"],["dp","Refundable deposit (₹)"],["gp","GPS device ID"]].map(([i,l])=>`<div><label for="${i}">${l}</label><input id="${i}"></div>`).join("")}
+ ${[["pf","Car photo"],["rc","RC book"],["pm","Rental permit"],["ins","Commercial insurance"],["ft","Fitness certificate"]].map(([i,l])=>`<div><label for="${i}">${l}</label><input id="${i}" type="file" accept="image/*,.pdf"></div>`).join("")}<button id="ad">Submit for approval</button></div>`;
+ document.querySelectorAll("[data-bk]").forEach(b=>b.onclick=()=>busy(b,async()=>{await updateDoc(doc(db,"bookings",b.dataset.id),{status:b.dataset.bk});owner()}));
+ $("#ad").onclick=e=>busy(e.target,async()=>{const v=i=>$("#"+i).value.trim(),F=["pf","rc","pm","ins","ft"];
+  if(!v("n")||!v("rg")||!+v("ph")||!+v("pd")||(USE_STORAGE&&F.some(i=>!files(i))))return toast("Fill every field and upload all documents.");
+  const k=Date.now(),u={};for(const i of F)u[i]=await up(files(i),`cars/${U.uid}/${k}_${i}`);
+  await addDoc(collection(db,"cars"),{ownerId:U.uid,name:v("n"),year:v("y"),regNo:v("rg"),city:CITY,pricePerHour:+v("ph"),pricePerDay:+v("pd"),deposit:+v("dp")||0,gpsId:v("gp"),photo:u.pf,docs:{rc:u.rc,permit:u.pm,insurance:u.ins,fitness:u.ft},status:"pending",createdAt:serverTimestamp()});
+  toast("Submitted. Your car goes live after admin approval.");owner()})}
+
+function account(){const s=P.licenseStatus;
+ shell(`<h1>Account</h1><div class="c"><div class="r"><b>${h(P.phone)}</b><span class="b ${s==="approved"?"ok":s==="rejected"?"no":""}">License: ${h(s)}</span></div></div>
+ ${s==="approved"||s==="submitted"?`<div class="c m">${s==="approved"?"Your license is verified. You can book cars.":"Your documents are under review."}</div>`:`<h2>Verify your license</h2><div class="c col"><div><label for="ln">Driving license number</label><input id="ln"></div>
+ ${[["lf","License front"],["lb","License back"],["id","ID proof"],["sf","Selfie"]].map(([i,l])=>`<div><label for="${i}">${l}</label><input id="${i}" type="file" accept="image/*"></div>`).join("")}<button id="sv">Submit for review</button></div>`}
+ <button class="g" id="so" style="width:100%;margin-top:8px">Sign out</button>`);
+ $("#so").onclick=()=>signOut(auth);
+ $("#sv")&&($("#sv").onclick=e=>busy(e.target,async()=>{const F=["lf","lb","id","sf"];if(!$("#ln").value.trim()||(USE_STORAGE&&F.some(i=>!files(i))))return toast("Add the license number and all four photos.");
+  const L={};for(const i of F)L[i]=await up(files(i),`docs/${U.uid}/${i}`);
+  await updateDoc(doc(db,"users",U.uid),{licenseNo:$("#ln").value.trim(),licenseDocs:L,licenseStatus:"submitted"});P.licenseStatus="submitted";toast("Submitted for review.");account()}))}
+
+async function admin(){shell(`<h1>Approvals</h1><div id="l" class="m">Loading…</div>`);
+ const[cs,us]=await Promise.all([getDocs(query(collection(db,"cars"),where("status","==","pending"))),getDocs(query(collection(db,"users"),where("licenseStatus","==","submitted")))]);
+ const lk=o=>Object.entries(o||{}).filter(([k,v])=>/^https:/.test(v)).map(([k,v])=>`<a href="${h(v)}" target="_blank" rel="noopener">${h(k)}</a>`).join(" · ");
+ $("#l").outerHTML=`<h2>Cars</h2>`+(cs.empty?`<div class="c m">Nothing pending.</div>`:cs.docs.map(d=>{const c=d.data();return`<div class="c"><b>${h(c.name)}</b> <span class="m">${h(c.regNo)}</span><div class="m">${lk({photo:c.photo,...c.docs})}</div><div class="r" style="margin-top:8px"><button class="g s" data-a="cars|rejected|${d.id}">Reject</button><button class="s" data-a="cars|approved|${d.id}">Approve</button></div></div>`}).join(""))
+ +`<h2>Licenses</h2>`+(us.empty?`<div class="c m">Nothing pending.</div>`:us.docs.map(d=>{const u=d.data();return`<div class="c"><b>${h(u.phone)}</b> <span class="m">${h(u.licenseNo)}</span><div class="m">${lk(u.licenseDocs)}</div><div class="r" style="margin-top:8px"><button class="g s" data-a="users|rejected|${d.id}">Reject</button><button class="s" data-a="users|approved|${d.id}">Approve</button></div></div>`}).join(""));
+ document.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>busy(b,async()=>{const[col,s,id]=b.dataset.a.split("|");await updateDoc(doc(db,col,id),col==="cars"?{status:s}:{licenseStatus:s});admin()}))}
+</script></body></html>
